@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="format-detection" content="telephone=no" />
-  <title>火锅家店铺</title>
+  <title>精选衣橱</title>
   <style>
     :root {
       --bg-outer: #EFECE6;
@@ -911,9 +911,9 @@
     <!-- 顶部栏 -->
     <header class="top-header">
       <div class="brand">
-        <button id="brand-logo" class="brand-logo" title="火锅家店铺" onclick="handleSecretLogoTap()">火</button>
+        <button id="brand-logo" class="brand-logo" title="精选衣橱" onclick="handleSecretLogoTap()">店</button>
         <div class="brand-text">
-          <h1 id="brand-title" class="brand-title">火锅家店铺</h1>
+          <h1 id="brand-title" class="brand-title">加载店铺中...</h1>
           <p id="header-sub" class="brand-sub">选好款式发给店主 · 微信确认购买</p>
         </div>
       </div>
@@ -990,6 +990,17 @@
       </div>
     </div>
 
+    <!-- 买家联系店主微信弹窗 -->
+    <div id="contact-modal" class="modal-mask center" onclick="onMaskClick(event, 'contact-modal')">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <span id="contact-modal-title" class="section-title">联系店主微信</span>
+          <button class="modal-close" onclick="closeModal('contact-modal')">×</button>
+        </div>
+        <div id="contact-modal-body" class="modal-body stack-md"></div>
+      </div>
+    </div>
+
     <!-- 店主手动选款弹窗 -->
     <div id="picker-modal" class="modal-mask" onclick="onMaskClick(event, 'picker-modal')">
       <div class="modal-sheet">
@@ -1028,7 +1039,8 @@
     const STORAGE_KEYS = {
       BAG: `huoguo_cloud_v1_bag_${CLOUD_CONFIG.shopId}`,
       CHECKED: `huoguo_cloud_v1_checked_${CLOUD_CONFIG.shopId}`,
-      TOKEN: `huoguo_cloud_v1_token_${CLOUD_CONFIG.shopId}`
+      TOKEN: `huoguo_cloud_v1_token_${CLOUD_CONFIG.shopId}`,
+      SHOP_NAME: `huoguo_cloud_v1_name_${CLOUD_CONFIG.shopId}`
     };
 
     const CATEGORIES = ['全部', '外套', '毛衣/针织', '裤装', '连衣裙', '上衣/内搭'];
@@ -1204,7 +1216,9 @@
     // 3. 全局状态
     // =========================================================================
     const state = {
-      shopName: '火锅家店铺',
+      shopName: '',
+      wechatId: '',
+      wechatQr: '',
       shopActive: true,
       shopClosedReason: '',
       loadingStorefront: true,
@@ -1214,6 +1228,12 @@
       mode: 'buyer',            // 'buyer' | 'seller'
       sellerToken: '',          // 云端单设备在线令牌
       features: { ledger: true, summary: true, upload: true },
+
+      profilePanelOpen: false,
+      editShopName: '',
+      editWechatId: '',
+      editWechatQr: '',
+      editWechatQrChanged: false,
 
       buyerTab: 'shop',         // 'shop' | 'bag'
       sellerTab: 'ledger',      // 'ledger' | 'summary' | 'upload'
@@ -1261,14 +1281,18 @@
         const b = localStorage.getItem(STORAGE_KEYS.BAG);
         const c = localStorage.getItem(STORAGE_KEYS.CHECKED);
         const t = localStorage.getItem(STORAGE_KEYS.TOKEN);
+        const cachedName = localStorage.getItem(STORAGE_KEYS.SHOP_NAME);
         state.bag = b ? JSON.parse(b) : [];
         state.procurementChecked = c ? JSON.parse(c) : {};
         state.sellerToken = t || '';
+        state.shopName = cachedName || (CLOUD_CONFIG.shopId === 'huoguo' ? '火锅家店铺' : '精选衣橱');
       } catch (e) {
         state.bag = [];
         state.procurementChecked = {};
         state.sellerToken = '';
+        state.shopName = CLOUD_CONFIG.shopId === 'huoguo' ? '火锅家店铺' : '精选衣橱';
       }
+      updateShopBrandDOM();
     }
 
     function saveBag() {
@@ -1431,13 +1455,14 @@
     // 5. 云端同步 + 单设备顶号保护（方式 A）
     // =========================================================================
     function updateShopBrandDOM() {
-      document.title = state.shopName;
+      const displayName = state.shopName || '精选衣橱';
+      document.title = displayName;
       const titleEl = document.getElementById('brand-title');
       const logoEl = document.getElementById('brand-logo');
-      if (titleEl) titleEl.textContent = state.shopName;
+      if (titleEl) titleEl.textContent = displayName;
       if (logoEl) {
-        logoEl.textContent = (state.shopName || '火').slice(0, 1);
-        logoEl.title = state.shopName;
+        logoEl.textContent = displayName.slice(0, 1);
+        logoEl.title = displayName;
       }
     }
 
@@ -1474,11 +1499,20 @@
         return;
       }
 
-      state.shopName = res.shop_name || '火锅家店铺';
+      state.shopName = res.shop_name || '精选衣橱';
+      state.wechatId = res.wechat_id || '';
+      state.wechatQr = res.wechat_qr || '';
       state.shopActive = res.is_active !== false;
       state.shopClosedReason = res.reason || '';
       state.products = Array.isArray(res.products) ? res.products.map(normalizeProduct) : [];
       state.loadError = '';
+      try { localStorage.setItem(STORAGE_KEYS.SHOP_NAME, state.shopName); } catch (e) {}
+      if (!state.profilePanelOpen) {
+        state.editShopName = state.shopName;
+        state.editWechatId = state.wechatId;
+        state.editWechatQr = state.wechatQr;
+        state.editWechatQrChanged = false;
+      }
       updateShopBrandDOM();
 
       // 同步更新买家选款袋里的最新价格/标题
@@ -1698,11 +1732,15 @@
         sub.textContent = '选好款式发给店主 · 微信确认购买';
         notice.style.display = 'none';
 
+        const hasContact = state.shopActive && (state.wechatId || state.wechatQr);
         if (state.sellerToken) {
           actions.innerHTML = `
-            <button class="mode-btn dark" onclick="enterSellerMode()">回店主后台</button>
+            ${hasContact ? `<button class="mode-btn" onclick="openContactModal()">微信</button>` : ''}
+            <button class="mode-btn dark" onclick="enterSellerMode()">回后台</button>
             <button class="mode-btn ghost" onclick="lockAndExitSeller()">锁定</button>
           `;
+        } else if (hasContact) {
+          actions.innerHTML = `<button class="mode-btn" onclick="openContactModal()">💬 联系店主</button>`;
         } else {
           actions.innerHTML = '';
         }
@@ -1753,10 +1791,54 @@
             <span class="nav-icon-wrap">
               <svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="${state.sellerTab === 'upload' ? '2.2' : '1.7'}" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
             </span>
-            <span>上新管理</span>
+            <span>上新/店铺</span>
           </button>
         `;
       }
+    }
+
+    function openContactModal() {
+      const titleEl = document.getElementById('contact-modal-title');
+      const bodyEl = document.getElementById('contact-modal-body');
+      if (titleEl) titleEl.textContent = `联系「${state.shopName}」店主`;
+
+      const hasQr = !!state.wechatQr;
+      const hasId = !!state.wechatId;
+
+      if (!hasQr && !hasId) {
+        bodyEl.innerHTML = `<p class="text-xs text-muted" style="text-align:center; padding:18px 0;">店主暂未设置微信号或二维码</p>`;
+      } else {
+        bodyEl.innerHTML = `
+          ${hasQr ? `
+            <div style="text-align:center;" class="stack-sm">
+              <div style="background:var(--alabaster); border:1px solid var(--stone); border-radius:16px; padding:14px; display:inline-block;">
+                <img src="${esc(state.wechatQr)}" alt="店主微信二维码" style="width:210px; height:210px; object-fit:contain; border-radius:8px; margin:0 auto;" />
+              </div>
+              <p class="text-xs fw-600" style="margin:0;">微信内长按识别二维码，或截图扫码加好友</p>
+            </div>
+          ` : ''}
+
+          ${hasId ? `
+            <div style="background:var(--alabaster); border:1px solid var(--stone); border-radius:14px; padding:12px;" class="stack-sm">
+              <div class="section-row">
+                <div style="min-width:0;">
+                  <div class="text-xxs text-muted">店主微信号</div>
+                  <div class="fw-700 truncate" style="font-size:15px; margin-top:2px; user-select:all; -webkit-user-select:all;">${esc(state.wechatId)}</div>
+                </div>
+                <button class="btn btn-primary btn-sm" style="flex-shrink:0;" onclick="copyShopWechatId()">复制微信号</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <p class="text-xxs text-muted" style="margin:0; text-align:center;">加上店主微信后，把选款清单发过去即可沟通尺码、优惠和发货～</p>
+        `;
+      }
+      openModal('contact-modal');
+    }
+
+    function copyShopWechatId() {
+      if (!state.wechatId) return;
+      copyText(state.wechatId, '微信号已复制！打开微信点右上角「+」添加好友即可');
     }
 
     // =========================================================================
@@ -2207,6 +2289,13 @@
             ` : ''}
           </div>
         `}
+
+        ${(state.wechatId || state.wechatQr) ? `
+          <div style="background:var(--alabaster); border:1px solid var(--stone); border-radius:12px; padding:10px 12px;" class="section-row">
+            <span class="text-xs text-muted">还没加店主微信？</span>
+            <button class="btn btn-terracotta-soft btn-xs" onclick="openContactModal()">查看微信号 / 二维码</button>
+          </div>
+        ` : ''}
       `;
     }
 
@@ -3347,15 +3436,157 @@
       showToast('商品已从云端删除');
     }
 
-    function renderSellerUpload() {
-      if (state.features && state.features.upload === false) {
-        return renderFeatureLockedCard('上新管理');
+    // 店铺资料设置（修改店名 / 微信号 / 微信二维码）
+    function toggleProfilePanel() {
+      state.profilePanelOpen = !state.profilePanelOpen;
+      if (state.profilePanelOpen) {
+        state.editShopName = state.shopName;
+        state.editWechatId = state.wechatId;
+        state.editWechatQr = state.wechatQr;
+        state.editWechatQrChanged = false;
       }
+      renderMain();
+    }
+
+    function handleWechatQrUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          // 二维码用更高清晰度压缩（最长边 560px，质量 0.88），确保扫码识别率 100%
+          const maxSide = 560;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxSide || h > maxSide) {
+            if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+            else { w = Math.round((w * maxSide) / h); h = maxSide; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          state.editWechatQr = canvas.toDataURL('image/jpeg', 0.88);
+          state.editWechatQrChanged = true;
+          renderMain();
+          showToast('二维码已加载，点「保存店铺设置」生效');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearEditWechatQr() {
+      state.editWechatQr = '';
+      state.editWechatQrChanged = true;
+      renderMain();
+      showToast('已清除二维码，点「保存店铺设置」生效');
+    }
+
+    async function saveShopProfile() {
+      if (state.busyAction) return;
+      const cleanName = (state.editShopName || '').trim();
+      if (!cleanName) {
+        showToast('店铺名称不能为空');
+        return;
+      }
+      state.busyAction = true;
+      renderMain();
+
+      const res = await callRpc('seller_update_shop_profile', {
+        p_shop_id: CLOUD_CONFIG.shopId,
+        p_token: state.sellerToken,
+        p_shop_name: cleanName,
+        p_wechat_id: (state.editWechatId || '').trim(),
+        p_wechat_qr: state.editWechatQrChanged ? state.editWechatQr : null
+      });
+
+      state.busyAction = false;
+
+      if (!res || !res.ok) {
+        if (handleSellerKickIfNeeded(res, true)) return;
+        showToast((res && res.error) || '保存失败，请确认已在 Supabase 运行升级脚本');
+        renderMain();
+        return;
+      }
+
+      state.shopName = res.shop_name || cleanName;
+      state.wechatId = res.wechat_id || '';
+      state.wechatQr = res.wechat_qr || '';
+      state.editWechatQrChanged = false;
+      state.profilePanelOpen = false;
+      try { localStorage.setItem(STORAGE_KEYS.SHOP_NAME, state.shopName); } catch (e) {}
+      updateShopBrandDOM();
+      renderAll();
+      showToast('店铺名称与联系微信已同步更新！');
+    }
+
+    function renderSellerUpload() {
+      const uploadEnabled = !(state.features && state.features.upload === false);
       const allColors = Array.from(new Set([...PRESET_COLORS, ...state.uploadColors]));
       const nextCode = getNextProductCode();
+      const wechatSummary = state.wechatId && state.wechatQr ? '微信号 + 二维码已设'
+        : state.wechatId ? `微信号：${state.wechatId}`
+        : state.wechatQr ? '微信二维码已设' : '未设置微信';
 
       return `
         <div class="stack-lg">
+          <!-- 店铺名称与店主微信设置卡片 -->
+          <div class="card stack-md">
+            <div class="section-row">
+              <div style="min-width:0;">
+                <h2 class="section-title truncate">🏪 ${esc(state.shopName)}</h2>
+                <p class="text-xxs text-muted truncate" style="margin:2px 0 0;">买家联系：${esc(wechatSummary)}</p>
+              </div>
+              <button class="btn btn-terracotta-soft btn-xs" style="flex-shrink:0;" onclick="toggleProfilePanel()">
+                ${state.profilePanelOpen ? '收起' : '改店名 / 微信'}
+              </button>
+            </div>
+
+            ${state.profilePanelOpen ? `
+              <div class="stack-sm" style="border-top:1px solid var(--stone); padding-top:12px;">
+                <div>
+                  <label class="field-label">店铺名称（买家顶部与清单标题会同步变化）</label>
+                  <input class="input" type="text" maxlength="24" value="${esc(state.editShopName)}" oninput="state.editShopName=this.value" placeholder="如：火锅家店铺" />
+                </div>
+
+                <div>
+                  <label class="field-label">店主微信号（选填，买家可一键复制加你）</label>
+                  <input class="input" type="text" maxlength="64" value="${esc(state.editWechatId)}" oninput="state.editWechatId=this.value" placeholder="如：huoguo_shop88" />
+                </div>
+
+                <div>
+                  <div class="section-row" style="margin-bottom:6px;">
+                    <label class="field-label" style="margin:0;">店主微信二维码（选填，买家可长按识别加好友）</label>
+                    ${state.editWechatQr ? `<button type="button" class="text-xxs text-rose" onclick="clearEditWechatQr()">清除二维码</button>` : ''}
+                  </div>
+                  <label class="upload-box" style="height:132px;">
+                    <input type="file" accept="image/*" onchange="handleWechatQrUpload(event)" style="display:none;" />
+                    ${state.editWechatQr
+                      ? `<img src="${esc(state.editWechatQr)}" style="width:100%; height:100%; object-fit:contain; background:#FFFFFF; padding:6px;" />`
+                      : `
+                        <div class="upload-placeholder">
+                          <span style="font-size:22px;">📱</span>
+                          <span class="fw-600" style="color:var(--ink); font-size:12px;">点击上传你的微信个人名片二维码</span>
+                          <span class="text-xxs">微信 → 我 → 点击头像 → 二维码名片 → 保存图片</span>
+                        </div>
+                      `
+                    }
+                  </label>
+                </div>
+
+                <button class="btn btn-ink btn-block" ${state.busyAction ? 'disabled' : ''} onclick="saveShopProfile()">
+                  ${state.busyAction ? '正在保存到云端...' : '保存店铺设置'}
+                </button>
+              </div>
+            ` : ''}
+          </div>
+
+          ${!uploadEnabled ? renderFeatureLockedCard('上新管理') : `
           <div class="card stack-md">
             <div class="section-row">
               <h2 class="section-title">手机端极速上新</h2>
@@ -3445,6 +3676,7 @@
               </div>
             `).join('')}
           </div>
+          `}
 
           <div class="card stack-sm">
             <h3 class="section-title">🔒 店主入口与权限说明</h3>
