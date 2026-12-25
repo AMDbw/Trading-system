@@ -1043,9 +1043,10 @@
       SHOP_NAME: `huoguo_cloud_v1_name_${CLOUD_CONFIG.shopId}`
     };
 
-    const CATEGORIES = ['全部', '外套', '毛衣/针织', '裤装', '连衣裙', '上衣/内搭'];
+    const CATEGORIES = ['全部', '外套', '毛衣/针织', '裤装', '连衣裙', '上衣/内搭', '鞋子'];
     const PRESET_COLORS = ['米白', '黑色', '燕麦色', '藏青', '卡其', '雾霾蓝', '奶咖'];
     const PRESET_SIZES = ['XS', 'S', 'M', 'L', 'XL', '均码'];
+    const SHOE_SIZES = ['35', '36', '37', '38', '39', '40', '41', '42', '43', '44'];
 
     // 统一云端接口调用（兼容新版 sb_publishable_ 钥匙，不发送错误 Bearer 头）
     async function callRpc(fnName, payload = {}) {
@@ -1160,6 +1161,28 @@
         ctx.beginPath(); ctx.moveTo(86, 46); ctx.lineTo(100, 90); ctx.lineTo(114, 46); ctx.closePath(); ctx.fill();
         ctx.fillRect(80, 124, 16, 3);
         ctx.fillRect(104, 124, 16, 3);
+      } else if (type === 'shoes') {
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.moveTo(46, 128);
+        ctx.lineTo(60, 88);
+        ctx.lineTo(86, 88);
+        ctx.quadraticCurveTo(100, 108, 122, 114);
+        ctx.quadraticCurveTo(154, 118, 158, 134);
+        ctx.lineTo(158, 148);
+        ctx.lineTo(44, 148);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#FAF8F5';
+        ctx.fillRect(44, 138, 114, 10);
+        ctx.strokeStyle = '#FAF8F5';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(86, 100); ctx.lineTo(98, 95);
+        ctx.moveTo(94, 108); ctx.lineTo(106, 103);
+        ctx.moveTo(103, 115); ctx.lineTo(115, 110);
+        ctx.stroke();
       } else {
         ctx.globalAlpha = 0.9;
         ctx.beginPath();
@@ -3245,9 +3268,36 @@
       renderMain();
     }
 
-    function toggleUploadSize(s) {
+    function onUploadCategoryChange(cat) {
+      const wasShoes = state.uploadCategory === '鞋子';
+      const isShoes = cat === '鞋子';
+      state.uploadCategory = cat;
+      if (!wasShoes && isShoes) {
+        state.uploadSizes = ['36', '37', '38', '39'];
+      } else if (wasShoes && !isShoes) {
+        state.uploadSizes = ['S', 'M', 'L'];
+      }
+      renderMain();
+    }
+
+    function getUploadBaseSizes() {
+      return state.uploadCategory === '鞋子' ? SHOE_SIZES : PRESET_SIZES;
+    }
+
+    function toggleUploadSizeByIndex(idx) {
+      const allSizes = Array.from(new Set([...getUploadBaseSizes(), ...state.uploadSizes]));
+      const s = allSizes[idx];
+      if (!s) return;
       if (state.uploadSizes.includes(s)) state.uploadSizes = state.uploadSizes.filter(x => x !== s);
       else state.uploadSizes.push(s);
+      renderMain();
+    }
+
+    function addCustomSize() {
+      const input = document.getElementById('custom-size-input');
+      const val = (input?.value || '').trim().replace(/码$/, '');
+      if (!val) return;
+      if (!state.uploadSizes.includes(val)) state.uploadSizes.push(val);
       renderMain();
     }
 
@@ -3260,7 +3310,7 @@
       const note = state.uploadNote.trim();
 
       if (!title || !price || price <= 0) {
-        showToast('请填写衣服名称和正确价格');
+        showToast('请填写商品名称和正确价格');
         return;
       }
       if (state.uploadColors.length === 0 || state.uploadSizes.length === 0) {
@@ -3268,7 +3318,10 @@
         return;
       }
 
-      const fallbackType = category === '外套' ? 'trench' : category === '裤装' ? 'trousers' : category === '连衣裙' ? 'dress' : 'cardigan';
+      const fallbackType = category === '外套' ? 'trench'
+        : category === '裤装' ? 'trousers'
+        : category === '连衣裙' ? 'dress'
+        : category === '鞋子' ? 'shoes' : 'cardigan';
       const imageData = state.uploadImage || createGarmentImage(fallbackType, '#F3EDE6', '#B86B4B');
 
       state.busyAction = true;
@@ -3528,6 +3581,8 @@
     function renderSellerUpload() {
       const uploadEnabled = !(state.features && state.features.upload === false);
       const allColors = Array.from(new Set([...PRESET_COLORS, ...state.uploadColors]));
+      const allSizes = Array.from(new Set([...getUploadBaseSizes(), ...state.uploadSizes]));
+      const isShoesCat = state.uploadCategory === '鞋子';
       const nextCode = getNextProductCode();
       const wechatSummary = state.wechatId && state.wechatQr ? '微信号 + 二维码已设'
         : state.wechatId ? `微信号：${state.wechatId}`
@@ -3608,15 +3663,15 @@
             </label>
 
             <div class="stack-sm">
-              <input class="input" type="text" value="${esc(state.uploadTitle)}" oninput="state.uploadTitle=this.value" placeholder="衣服名称（如：韩国羊绒高领打底衫）" />
+              <input class="input" type="text" value="${esc(state.uploadTitle)}" oninput="state.uploadTitle=this.value" placeholder="${isShoesCat ? '鞋子名称（如：复古拼色德训鞋 / 乐福鞋）' : '商品名称（如：韩国羊绒高领打底衫）'}" />
               <div class="grid-2">
                 <input class="input" type="number" value="${esc(state.uploadPrice)}" oninput="state.uploadPrice=this.value" placeholder="参考价 ¥" />
-                <select class="select" onchange="state.uploadCategory=this.value">
+                <select class="select" onchange="onUploadCategoryChange(this.value)">
                   ${CATEGORIES.filter(c => c !== '全部').map(c => `<option value="${esc(c)}" ${state.uploadCategory === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
                 </select>
               </div>
               <input class="input" type="text" value="${esc(state.uploadBatch)}" oninput="state.uploadBatch=this.value" placeholder="上新团期（如：12月新款上新）" />
-              <textarea class="textarea" style="min-height:60px;" oninput="state.uploadNote=this.value" placeholder="店主试穿建议 / 面料成分（选填）">${esc(state.uploadNote)}</textarea>
+              <textarea class="textarea" style="min-height:60px;" oninput="state.uploadNote=this.value" placeholder="${isShoesCat ? '尺码偏大/偏小建议、鞋底材质说明（选填）' : '店主试穿建议 / 面料成分（选填）'}">${esc(state.uploadNote)}</textarea>
             </div>
 
             <div>
@@ -3633,11 +3688,15 @@
             </div>
 
             <div>
-              <span class="field-label">可选尺码（点选）</span>
-              <div class="chip-group">
-                ${PRESET_SIZES.map(s => `
-                  <button type="button" class="chip ${state.uploadSizes.includes(s) ? 'active' : ''}" style="min-width:44px;" onclick="toggleUploadSize('${esc(s)}')">${esc(s)}</button>
+              <span class="field-label">${isShoesCat ? '可选鞋码（点选）' : '可选尺码（点选）'}</span>
+              <div class="chip-group" style="margin-bottom:8px;">
+                ${allSizes.map((s, idx) => `
+                  <button type="button" class="chip ${state.uploadSizes.includes(s) ? 'active' : ''}" style="min-width:44px;" onclick="toggleUploadSizeByIndex(${idx})">${esc(s)}</button>
                 `).join('')}
+              </div>
+              <div style="display:flex; gap:8px;">
+                <input id="custom-size-input" class="input" type="text" placeholder="${isShoesCat ? '新增其他鞋码（如：37.5 / 45）' : '新增其他尺码（如：XXL / 110cm）'}" onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomSize();}" />
+                <button type="button" class="btn btn-soft btn-sm" style="flex-shrink:0;" onclick="addCustomSize()">添加</button>
               </div>
             </div>
 
